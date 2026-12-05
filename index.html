@@ -1,0 +1,2585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VacaAgent — Group Trip Planner (Live Sync)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Firebase Compat SDKs (App + Firestore) for zero-build browser execution -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // Optional: Paste your Firebase Web App config object here if you want it hardcoded
+    // for all invited guests without needing URL parameters:
+    const DEFAULT_FIREBASE_CONFIG = null;
+    /* Example:
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSy...",
+      authDomain: "your-project.firebaseapp.com",
+      projectId: "your-project-id",
+      storageBucket: "your-project.appspot.com",
+      messagingSenderId: "123456789",
+      appId: "1:123456789:web:abcdef"
+    };
+    */
+
+    const Icon = ({ name, size = 18, className = "" }) => {
+      const containerRef = useRef(null);
+      useEffect(() => {
+        if (!containerRef.current || !window.lucide) return;
+        const iconDef = window.lucide.icons[name];
+        if (!iconDef) return;
+        const svg = window.lucide.createElement(iconDef);
+        svg.setAttribute("width", size);
+        svg.setAttribute("height", size);
+        if (className) svg.setAttribute("class", className);
+        containerRef.current.innerHTML = "";
+        containerRef.current.appendChild(svg);
+      }, [name, size, className]);
+      return <span ref={containerRef} className="inline-flex items-center justify-center shrink-0" />;
+    };
+
+    const INITIAL_TRIPS = [
+      {
+        id: "amalfi-2026",
+        title: "Amalfi Coast Crew Getaway",
+        destination: "Positano & Ravello, Italy",
+        startDate: "2026-07-14T09:00:00",
+        endDate: "2026-07-21T18:00:00",
+        icon: "⛵",
+        coverGradient: "from-sky-500 via-blue-600 to-indigo-700",
+        tagline: "Lemon groves, cliffside aperitivos, and private boat charters along the Tyrrhenian Sea.",
+        members: [
+          { id: "m1", name: "Maya Lin", role: "Trip Organizer", avatar: "ML", color: "bg-rose-500", status: "Confirmed" },
+          { id: "m2", name: "Jordan Vance", role: "Food & Dining Lead", avatar: "JV", color: "bg-amber-500", status: "Confirmed" },
+          { id: "m3", name: "Elena Rostova", role: "Excursion Captain", avatar: "ER", color: "bg-emerald-500", status: "Confirmed" },
+          { id: "m4", name: "Devon Brooks", role: "Playlist & Photos", avatar: "DB", color: "bg-violet-500", status: "Pending" }
+        ],
+        itinerary: [
+          {
+            id: "it-1",
+            day: 1,
+            date: "2026-07-14",
+            time: "15:30",
+            title: "Villa Check-In & Limoncello Welcome",
+            category: "Lodging",
+            location: "Villa Treville Terrace, Positano",
+            dressCode: "Resort Casual",
+            notes: "Private transfer from Naples Centrale included. Confirmation #VCA-8841."
+          },
+          {
+            id: "it-2",
+            day: 1,
+            date: "2026-07-14",
+            time: "20:00",
+            title: "Cliffside Welcome Dinner",
+            category: "Dining",
+            location: "La Sponda, Positano",
+            dressCode: "Smart Linen / Evening Chic",
+            notes: "Table for 4 on the candlelit terrace. Pre-ordered seafood tasting."
+          },
+          {
+            id: "it-3",
+            day: 2,
+            date: "2026-07-15",
+            time: "09:30",
+            title: "Private Riva Boat Charter to Capri",
+            category: "Excursion",
+            location: "Positano Marina Grande Pier 2",
+            dressCode: "Swimwear + Coverup",
+            notes: "Captain Marco — includes Blue Grotto stop, towels, and prosecco cooler."
+          },
+          {
+            id: "it-4",
+            day: 3,
+            date: "2026-07-16",
+            time: "10:00",
+            title: "Path of the Gods Guided Hike",
+            category: "Excursion",
+            location: "Bomerano Trailhead",
+            dressCode: "Athletic / Trail Sneakers",
+            notes: "3-hour scenic ridge walk ending in Nocelle with fresh lemon granita."
+          },
+          {
+            id: "it-5",
+            day: 3,
+            date: "2026-07-16",
+            time: "19:30",
+            title: "Sunset Aperitivo & Jazz",
+            category: "Nightlife",
+            location: "Franco's Bar, Positano",
+            dressCode: "Mediterranean Smart Casual",
+            notes: "Arrive by 19:15 for front-row cliffside seating; no reservations."
+          }
+        ],
+        packing: [
+          { id: "p-1", item: "Linen shirts & breathable evening wear", category: "Clothing", assignedTo: "Everyone", packed: true },
+          { id: "p-2", item: "Reef-safe SPF 50 sunscreen & polarized sunglasses", category: "Beach & Boat", assignedTo: "Everyone", packed: true },
+          { id: "p-3", item: "Grippy walking shoes for cliffside steps", category: "Footwear", assignedTo: "Everyone", packed: false },
+          { id: "p-4", item: "EU Type C / L universal travel adapters (x4)", category: "Tech", assignedTo: "Maya Lin", packed: true },
+          { id: "p-5", item: "Waterproof phone pouches for Capri boat day", category: "Beach & Boat", assignedTo: "Elena Rostova", packed: false },
+          { id: "p-6", item: "Portable Bluetooth speaker & Instax camera", category: "Group Gear", assignedTo: "Devon Brooks", packed: false }
+        ],
+        photos: [
+          {
+            id: "ph-1",
+            title: "Positano Cliffside at Golden Hour",
+            uploadedBy: "Maya Lin",
+            timestamp: "2 hours ago",
+            caption: "Scouted our villa view — cannot wait for Day 1!",
+            gradient: "from-amber-400 via-orange-500 to-rose-500",
+            emoji: "🌅",
+            likes: 4
+          },
+          {
+            id: "ph-2",
+            title: "Capri Sea Stacks & Emerald Cove",
+            uploadedBy: "Elena Rostova",
+            timestamp: "Yesterday",
+            caption: "Confirmed the Riva charter route past Faraglioni.",
+            gradient: "from-cyan-400 via-teal-500 to-blue-600",
+            emoji: "🚤",
+            likes: 3
+          },
+          {
+            id: "ph-3",
+            title: "Ravello Lemon Grove Tasting",
+            uploadedBy: "Jordan Vance",
+            timestamp: "3 days ago",
+            caption: "Added the organic lemon farm lunch to our shortlist.",
+            gradient: "from-lime-400 via-emerald-500 to-teal-600",
+            emoji: "🍋",
+            likes: 4
+          }
+        ],
+        messages: [
+          { id: "msg-1", sender: "Maya Lin", avatar: "ML", color: "bg-rose-500", time: "10:14 AM", text: "Just locked in the private transfer from Naples airport! Everyone drop your flight arrival times." },
+          { id: "msg-2", sender: "Jordan Vance", avatar: "JV", color: "bg-amber-500", time: "10:22 AM", text: "Landing at 13:10! Also confirmed our terrace table at La Sponda for night one." },
+          { id: "msg-3", sender: "Elena Rostova", avatar: "ER", color: "bg-emerald-500", time: "11:05 AM", text: "Capri boat charter is paid in full. Bring waterproof bags for the Blue Grotto!" }
+        ]
+      },
+      {
+        id: "tokyo-2026",
+        title: "Tokyo & Kyoto Neon + Zen",
+        destination: "Tokyo & Kyoto, Japan",
+        startDate: "2026-10-08T11:00:00",
+        endDate: "2026-10-17T20:00:00",
+        icon: "⛩️",
+        coverGradient: "from-fuchsia-600 via-purple-700 to-slate-900",
+        tagline: "Tsukiji sushi breakfasts, Shinkansen bullet trains, and Arashiyama bamboo sunrises.",
+        members: [
+          { id: "m5", name: "Maya Lin", role: "Trip Organizer", avatar: "ML", color: "bg-rose-500", status: "Confirmed" },
+          { id: "m6", name: "Liam O'Connor", role: "Transit & JR Pass", avatar: "LO", color: "bg-blue-600", status: "Confirmed" },
+          { id: "m7", name: "Sora Takahashi", role: "Local Insider", avatar: "ST", color: "bg-purple-600", status: "Confirmed" }
+        ],
+        itinerary: [
+          {
+            id: "tk-1",
+            day: 1,
+            date: "2026-10-08",
+            time: "18:00",
+            title: "Omoide Yokocho Yakitori Crawl",
+            category: "Dining",
+            location: "Shinjuku West Exit, Tokyo",
+            dressCode: "Casual Streetwear",
+            notes: "Cash-friendly alleyways; try the tare chicken skewers."
+          },
+          {
+            id: "tk-2",
+            day: 2,
+            date: "2026-10-09",
+            time: "09:00",
+            title: "teamLab Planets Immersive Art",
+            category: "Excursion",
+            location: "Toyosu, Tokyo",
+            dressCode: "Shorts / Roll-up Pants (water rooms)",
+            notes: "Timed entry QR codes saved in group wallet."
+          },
+          {
+            id: "tk-3",
+            day: 4,
+            date: "2026-10-11",
+            time: "10:15",
+            title: "Nozomi Shinkansen to Kyoto",
+            category: "Transit",
+            location: "Tokyo Station Platform 16",
+            dressCode: "Comfortable Travel",
+            notes: "Reserved Seats 4A–4C (Mount Fuji window side!)."
+          }
+        ],
+        packing: [
+          { id: "tp-1", item: "Slip-on walking shoes (for temple entries)", category: "Footwear", assignedTo: "Everyone", packed: true },
+          { id: "tp-2", item: "Pocket Wi-Fi / eSIM QR activation", category: "Tech", assignedTo: "Liam O'Connor", packed: true },
+          { id: "tp-3", item: "Coin pouch & IC Suica cards", category: "Essentials", assignedTo: "Everyone", packed: false },
+          { id: "tp-4", item: "Light packable rain shell", category: "Clothing", assignedTo: "Everyone", packed: false }
+        ],
+        photos: [
+          {
+            id: "tph-1",
+            title: "Shibuya Sky Dusk Panorama",
+            uploadedBy: "Sora Takahashi",
+            timestamp: "4 days ago",
+            caption: "Booked the 17:20 sunset slot for the whole crew.",
+            gradient: "from-indigo-500 via-purple-600 to-pink-500",
+            emoji: "🌃",
+            likes: 3
+          }
+        ],
+        messages: [
+          { id: "tmsg-1", sender: "Sora Takahashi", avatar: "ST", color: "bg-purple-600", time: "Yesterday", text: "Grabbed our Shibuya Sky sunset tickets before they sold out!" }
+        ]
+      }
+    ];
+
+    const CURATED_RECOMMENDATIONS = {
+      "amalfi-2026": [
+        { title: "Lo Scoglio da Tommaso", category: "Dining", time: "13:00", dressCode: "Coastal Chic", location: "Marina del Cantone, Nerano", description: "Iconic family-run waterfront restaurant famous for Spaghetti alla Nerano." },
+        { title: "Villa Cimbrone Infinity Terrace", category: "Excursion", time: "16:30", dressCode: "Smart Casual", location: "Ravello", description: "Panoramic botanical gardens perched 1,200 feet above the Amalfi coastline." },
+        { title: "Da Adolfo Beach Club", category: "Excursion", time: "11:00", dressCode: "Swimwear", location: "Laurito Cove (Red Fish Boat)", description: "Catch the wooden boat with the red fish flag from Positano pier for grilled mozzarella on lemon leaves." },
+        { title: "Music On The Rocks", category: "Nightlife", time: "23:00", dressCode: "Evening Resort", location: "Positano Spiaggia Grande", description: "Dramatic sea-cave nightclub built right into the cliffside above the waves." }
+      ],
+      "tokyo-2026": [
+        { title: "Tsukiji Outer Market Sushi Breakfast", category: "Dining", time: "07:30", dressCode: "Casual", location: "Chuo City, Tokyo", description: "Fresh uni, toro hand rolls, and tamagoyaki skewers straight from morning stalls." },
+        { title: "Fushimi Inari Dawn Torii Hike", category: "Excursion", time: "06:30", dressCode: "Athletic", location: "Fushimi Ward, Kyoto", description: "Walk through thousands of vermilion torii gates before the daytime crowds arrive." },
+        { title: "Pontocho Alley Kaiseki & Matcha", category: "Dining", time: "19:30", dressCode: "Smart Casual", location: "Nakagyo Ward, Kyoto", description: "Lantern-lit riverside dining overlooking the Kamogawa River." }
+      ]
+    };
+
+    const CATEGORY_COLORS = {
+      Dining: "bg-amber-100 text-amber-800 border-amber-200",
+      Excursion: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      Lodging: "bg-indigo-100 text-indigo-800 border-indigo-200",
+      Transit: "bg-sky-100 text-sky-800 border-sky-200",
+      Nightlife: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200"
+    };
+
+    // Helpers for URL-encoded Firebase Config & Invite Params
+    function encodeConfigBase64(obj) {
+      try {
+        return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function decodeConfigBase64(str) {
+      try {
+        return JSON.parse(decodeURIComponent(escape(atob(str))));
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function parseUrlParams() {
+      const params = new URLSearchParams(window.location.search);
+      const fbParam = params.get("fb");
+      const tripParam = params.get("trip");
+      const inviteName = params.get("invite");
+      const inviteRole = params.get("role");
+      const roomParam = params.get("room");
+      return {
+        fbConfig: fbParam ? decodeConfigBase64(fbParam) : null,
+        tripId: tripParam || null,
+        inviteName: inviteName || null,
+        inviteRole: inviteRole || "Crew Member",
+        roomId: roomParam || null
+      };
+    }
+
+    function VacaAgentApp() {
+      const urlData = useMemo(() => parseUrlParams(), []);
+
+      // Firebase Config & Room ID state
+      const [fbConfig, setFbConfig] = useState(() => {
+        if (urlData.fbConfig && urlData.fbConfig.projectId) {
+          localStorage.setItem("vacaagent_fb_config_v1", JSON.stringify(urlData.fbConfig));
+          return urlData.fbConfig;
+        }
+        try {
+          const saved = localStorage.getItem("vacaagent_fb_config_v1");
+          if (saved) return JSON.parse(saved);
+        } catch (e) {}
+        return DEFAULT_FIREBASE_CONFIG;
+      });
+
+      const [roomId, setRoomId] = useState(() => {
+        if (urlData.roomId) {
+          localStorage.setItem("vacaagent_room_id_v1", urlData.roomId);
+          return urlData.roomId;
+        }
+        return localStorage.getItem("vacaagent_room_id_v1") || "bali-holiday-2027-crew";
+      });
+
+      const [syncStatus, setSyncStatus] = useState("local"); // 'local' | 'connecting' | 'live' | 'error'
+      const [syncError, setSyncError] = useState("");
+      const dbRef = useRef(null);
+      const isRemoteUpdateRef = useRef(false);
+
+      // Current User Identity (for chat & joining via invite link)
+      const [currentUser, setCurrentUser] = useState(() => {
+        try {
+          const saved = localStorage.getItem("vacaagent_current_user_v1");
+          return saved ? JSON.parse(saved) : null;
+        } catch (e) {
+          return null;
+        }
+      });
+
+      // Invite Welcome Modal (triggered when someone opens an invite URL)
+      const [showWelcomeInviteModal, setShowWelcomeInviteModal] = useState(false);
+      const [joinNameInput, setJoinNameInput] = useState(urlData.inviteName || "");
+      const [joinRoleInput, setJoinRoleInput] = useState(urlData.inviteRole || "Crew Member");
+
+      const [trips, setTrips] = useState(() => {
+        try {
+          const saved = localStorage.getItem("vacaagent_trips_v1");
+          return saved ? JSON.parse(saved) : INITIAL_TRIPS;
+        } catch (e) {
+          return INITIAL_TRIPS;
+        }
+      });
+
+      const [activeTripId, setActiveTripId] = useState(() => {
+        if (urlData.tripId) return urlData.tripId;
+        try {
+          return localStorage.getItem("vacaagent_active_trip_v1") || INITIAL_TRIPS[0].id;
+        } catch (e) {
+          return INITIAL_TRIPS[0].id;
+        }
+      });
+
+      const [activeTab, setActiveTab] = useState("itinerary");
+      const [now, setNow] = useState(new Date());
+
+      // Itinerary state
+      const [dayFilter, setDayFilter] = useState("all");
+      const [catFilter, setCatFilter] = useState("all");
+      const [showEventModal, setShowEventModal] = useState(false);
+      const [editingEvent, setEditingEvent] = useState(null);
+      const [eventForm, setEventForm] = useState({
+        day: 1,
+        date: "2026-07-14",
+        time: "12:00",
+        title: "",
+        category: "Dining",
+        location: "",
+        dressCode: "Casual",
+        notes: ""
+      });
+
+      // AI Concierge state
+      const [aiPrompt, setAiPrompt] = useState("");
+      const [aiSuggestions, setAiSuggestions] = useState([]);
+      const [aiPackSuggestions, setAiPackSuggestions] = useState([]);
+      const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+      const [toastMsg, setToastMsg] = useState("");
+
+      // Packing state
+      const [newPackItem, setNewPackItem] = useState("");
+      const [newPackCat, setNewPackCat] = useState("Clothing");
+      const [newPackAssignee, setNewPackAssignee] = useState("Everyone");
+
+      // Photos state
+      const [showPhotoModal, setShowPhotoModal] = useState(false);
+      const [photoForm, setPhotoForm] = useState({ title: "", caption: "", emoji: "📸", gradient: "from-sky-400 via-blue-500 to-indigo-600", imageUrl: "" });
+
+      // Crew & Chat state
+      const [newMemberName, setNewMemberName] = useState("");
+      const [newMemberRole, setNewMemberRole] = useState("Crew Member");
+      const [chatInput, setChatInput] = useState("");
+
+      // Share & Live Sync Modal
+      const [showShareModal, setShowShareModal] = useState(false);
+      const [shareModalTab, setShareModalTab] = useState("invite"); // 'invite' | 'firebase'
+      const [inviteGuestName, setInviteGuestName] = useState("");
+      const [inviteGuestRole, setInviteGuestRole] = useState("Crew Member");
+      const [fbRawInput, setFbRawInput] = useState(() => (fbConfig ? JSON.stringify(fbConfig, null, 2) : ""));
+      const [roomInput, setRoomInput] = useState(roomId);
+
+      // New Trip Modal
+      const [showTripModal, setShowTripModal] = useState(false);
+      const [tripForm, setTripForm] = useState({
+        title: "",
+        destination: "",
+        startDate: "2026-08-15T10:00:00",
+        endDate: "2026-08-22T18:00:00",
+        icon: "🌴",
+        tagline: "Sun, good company, and zero spreadsheet stress."
+      });
+
+      // GitHub Export Modal
+      const [showGithubModal, setShowGithubModal] = useState(false);
+      const [ghTab, setGhTab] = useState("push");
+      const [ghToken, setGhToken] = useState("");
+      const [ghRepoName, setGhRepoName] = useState("bali-holiday-2027");
+      const [ghVisibility, setGhVisibility] = useState("public");
+      const [ghBundleType, setGhBundleType] = useState("scaffold");
+      const [ghLogs, setGhLogs] = useState([]);
+      const [ghPushing, setGhPushing] = useState(false);
+      const [ghCreatedUrl, setGhCreatedUrl] = useState("");
+
+      // Trigger Invite Join prompt if URL contains ?invite= or ?trip=
+      useEffect(() => {
+        if (urlData.inviteName || urlData.tripId || urlData.fbConfig) {
+          if (!currentUser || (urlData.inviteName && currentUser.name !== urlData.inviteName)) {
+            setShowWelcomeInviteModal(true);
+          }
+        }
+      }, [urlData]);
+
+      // Initialize Firebase Firestore & Real-Time Listener
+      useEffect(() => {
+        if (!fbConfig || !fbConfig.projectId || !window.firebase) {
+          setSyncStatus("local");
+          return;
+        }
+
+        setSyncStatus("connecting");
+        setSyncError("");
+
+        try {
+          let app;
+          if (!window.firebase.apps.length) {
+            app = window.firebase.initializeApp(fbConfig);
+          } else {
+            app = window.firebase.app();
+            if (app.options.projectId !== fbConfig.projectId) {
+              app = window.firebase.initializeApp(fbConfig, "vacaagent-" + fbConfig.projectId);
+            }
+          }
+
+          const db = window.firebase.firestore(app);
+          dbRef.current = db;
+
+          const docRef = db.collection("vacaagent_rooms").doc(roomId);
+          const unsubscribe = docRef.onSnapshot(
+            (snapshot) => {
+              setSyncStatus("live");
+              if (snapshot.exists) {
+                const remoteData = snapshot.data();
+                if (remoteData && Array.isArray(remoteData.trips) && remoteData.trips.length > 0) {
+                  isRemoteUpdateRef.current = true;
+                  setTrips(remoteData.trips);
+                  localStorage.setItem("vacaagent_trips_v1", JSON.stringify(remoteData.trips));
+                }
+              } else {
+                // Seed Firestore room with current trips if room doesn't exist yet
+                docRef.set({
+                  trips,
+                  updatedAt: new Date().toISOString()
+                });
+              }
+            },
+            (err) => {
+              console.error("Firestore snapshot error:", err);
+              setSyncStatus("error");
+              setSyncError(err.message || "Firestore permission or network error.");
+            }
+          );
+
+          return () => unsubscribe();
+        } catch (err) {
+          console.error("Firebase init error:", err);
+          setSyncStatus("error");
+          setSyncError(err.message || "Invalid Firebase configuration.");
+        }
+      }, [fbConfig, roomId]);
+
+      // Save local changes to localStorage & push to Firestore when connected
+      useEffect(() => {
+        try {
+          localStorage.setItem("vacaagent_trips_v1", JSON.stringify(trips));
+          localStorage.setItem("vacaagent_active_trip_v1", activeTripId);
+        } catch (e) {}
+
+        if (isRemoteUpdateRef.current) {
+          isRemoteUpdateRef.current = false;
+          return;
+        }
+
+        if (dbRef.current && syncStatus === "live") {
+          dbRef.current
+            .collection("vacaagent_rooms")
+            .doc(roomId)
+            .set({ trips, updatedAt: new Date().toISOString() }, { merge: true })
+            .catch((err) => {
+              console.error("Firestore write error:", err);
+              setSyncStatus("error");
+              setSyncError(err.message);
+            });
+        }
+      }, [trips, activeTripId]);
+
+      // Live countdown tick
+      useEffect(() => {
+        const timer = setInterval(() => setNow(new Date()), 1000);
+        return () => clearInterval(timer);
+      }, []);
+
+      const activeTrip = useMemo(
+        () => trips.find((t) => t.id === activeTripId) || trips[0],
+        [trips, activeTripId]
+      );
+
+      const triggerToast = (msg) => {
+        setToastMsg(msg);
+        setTimeout(() => setToastMsg(""), 3400);
+      };
+
+      const updateActiveTrip = (updater) => {
+        setTrips((prev) =>
+          prev.map((trip) => (trip.id === activeTrip.id ? updater(trip) : trip))
+        );
+      };
+
+      // Generate Shareable Invite URL (encodes Trip ID, Room ID, Firebase Config, and optional Guest Name)
+      const buildInviteUrl = (guestName = "", guestRole = "Crew Member") => {
+        const baseUrl = window.location.origin + window.location.pathname;
+        const params = new URLSearchParams();
+        params.set("trip", activeTrip.id);
+        if (fbConfig && fbConfig.projectId) {
+          params.set("fb", encodeConfigBase64(fbConfig));
+          params.set("room", roomId);
+        }
+        if (guestName.trim()) {
+          params.set("invite", guestName.trim());
+          if (guestRole.trim()) params.set("role", guestRole.trim());
+        }
+        return `${baseUrl}?${params.toString()}`;
+      };
+
+      const handleCopyInviteLink = (guestName = inviteGuestName, guestRole = inviteGuestRole) => {
+        const url = buildInviteUrl(guestName, guestRole);
+        navigator.clipboard?.writeText(url);
+        triggerToast(
+          guestName.trim()
+            ? `Copied personalized invite link for ${guestName.trim()}!`
+            : "Copied group invite link to clipboard!"
+        );
+      };
+
+      const handleJoinTripSubmit = (e) => {
+        e.preventDefault();
+        const name = joinNameInput.trim();
+        if (!name) return;
+        const role = joinRoleInput.trim() || "Crew Member";
+        const initials = name
+          .split(" ")
+          .map((n) => n[0])
+          .join("")
+          .toUpperCase()
+          .slice(0, 2);
+        const colors = ["bg-rose-500", "bg-amber-500", "bg-emerald-500", "bg-indigo-500", "bg-cyan-600", "bg-violet-600"];
+        const color = colors[activeTrip.members.length % colors.length];
+
+        const userObj = { name, role, avatar: initials || "VG", color };
+        setCurrentUser(userObj);
+        localStorage.setItem("vacaagent_current_user_v1", JSON.stringify(userObj));
+
+        // Add or confirm member in active trip roster
+        updateActiveTrip((t) => {
+          const exists = t.members.some((m) => m.name.toLowerCase() === name.toLowerCase());
+          const updatedMembers = exists
+            ? t.members.map((m) =>
+                m.name.toLowerCase() === name.toLowerCase() ? { ...m, status: "Confirmed", role } : m
+              )
+            : [
+                ...t.members,
+                { id: "m-" + Date.now(), name, role, avatar: initials || "VG", color, status: "Confirmed" }
+              ];
+
+          const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          return {
+            ...t,
+            members: updatedMembers,
+            messages: [
+              ...t.messages,
+              {
+                id: "msg-join-" + Date.now(),
+                sender: name,
+                avatar: initials || "VG",
+                color,
+                time: nowStr,
+                text: `👋 ${name} joined the trip via invite link!`
+              }
+            ]
+          };
+        });
+
+        setShowWelcomeInviteModal(false);
+        // Clean invite params from address bar while keeping trip/room
+        const cleanParams = new URLSearchParams(window.location.search);
+        cleanParams.delete("invite");
+        cleanParams.delete("role");
+        const newQuery = cleanParams.toString();
+        window.history.replaceState({}, "", window.location.pathname + (newQuery ? "?" + newQuery : ""));
+        triggerToast(`Welcome aboard, ${name}! You're confirmed on the trip.`);
+      };
+
+      const handleSaveFirebaseConfig = (e) => {
+        e.preventDefault();
+        try {
+          // Support pasting either raw JSON or JS snippet containing { apiKey: ... }
+          let cleaned = fbRawInput.trim();
+          const firstBrace = cleaned.indexOf("{");
+          const lastBrace = cleaned.lastIndexOf("}");
+          if (firstBrace !== -1 && lastBrace !== -1) {
+            cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+          }
+          // Convert unquoted JS object keys to valid JSON keys if pasted from Firebase console JS snippet
+          const jsonified = cleaned
+            .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+            .replace(/'/g, '"')
+            .replace(/,\s*}/g, "}");
+
+          const parsed = JSON.parse(jsonified);
+          if (!parsed.projectId || !parsed.apiKey) {
+            throw new Error("Config must include at least 'apiKey' and 'projectId'.");
+          }
+          const cleanRoom = roomInput.trim() || "bali-holiday-2027-crew";
+          setFbConfig(parsed);
+          setRoomId(cleanRoom);
+          localStorage.setItem("vacaagent_fb_config_v1", JSON.stringify(parsed));
+          localStorage.setItem("vacaagent_room_id_v1", cleanRoom);
+          triggerToast("Connecting to Firebase Firestore...");
+        } catch (err) {
+          triggerToast("Invalid Firebase config format: " + err.message);
+        }
+      };
+
+      const handleDisconnectFirebase = () => {
+        setFbConfig(null);
+        dbRef.current = null;
+        setSyncStatus("local");
+        localStorage.removeItem("vacaagent_fb_config_v1");
+        triggerToast("Disconnected from Firebase. Switched to Local Storage mode.");
+      };
+
+      // Countdown Calculation
+      const countdown = useMemo(() => {
+        const target = new Date(activeTrip.startDate).getTime();
+        const diff = target - now.getTime();
+        if (diff <= 0) {
+          return { days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true };
+        }
+        return {
+          days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+          hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
+          minutes: Math.floor((diff / 1000 / 60) % 60),
+          seconds: Math.floor((diff / 1000) % 60),
+          isLive: false
+        };
+      }, [activeTrip.startDate, now]);
+
+      const filteredItinerary = useMemo(() => {
+        return [...activeTrip.itinerary]
+          .filter((item) => (dayFilter === "all" ? true : String(item.day) === String(dayFilter)))
+          .filter((item) => (catFilter === "all" ? true : item.category === catFilter))
+          .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+      }, [activeTrip.itinerary, dayFilter, catFilter]);
+
+      const availableDays = useMemo(() => {
+        const days = new Set(activeTrip.itinerary.map((i) => i.day));
+        return Array.from(days).sort((a, b) => a - b);
+      }, [activeTrip.itinerary]);
+
+      const packingStats = useMemo(() => {
+        const total = activeTrip.packing.length;
+        const packed = activeTrip.packing.filter((p) => p.packed).length;
+        const pct = total === 0 ? 0 : Math.round((packed / total) * 100);
+        return { total, packed, pct };
+      }, [activeTrip.packing]);
+
+      // Itinerary Handlers
+      const openAddEvent = () => {
+        setEditingEvent(null);
+        setEventForm({
+          day: 1,
+          date: activeTrip.startDate.slice(0, 10),
+          time: "12:00",
+          title: "",
+          category: "Dining",
+          location: "",
+          dressCode: "Casual",
+          notes: ""
+        });
+        setShowEventModal(true);
+      };
+
+      const openEditEvent = (ev) => {
+        setEditingEvent(ev);
+        setEventForm({ ...ev });
+        setShowEventModal(true);
+      };
+
+      const saveEvent = (e) => {
+        e.preventDefault();
+        if (!eventForm.title.trim()) return;
+        if (editingEvent) {
+          updateActiveTrip((t) => ({
+            ...t,
+            itinerary: t.itinerary.map((item) =>
+              item.id === editingEvent.id ? { ...eventForm, id: editingEvent.id, day: Number(eventForm.day) } : item
+            )
+          }));
+          triggerToast("Itinerary event updated!");
+        } else {
+          const newEv = {
+            ...eventForm,
+            id: "ev-" + Date.now(),
+            day: Number(eventForm.day)
+          };
+          updateActiveTrip((t) => ({
+            ...t,
+            itinerary: [...t.itinerary, newEv]
+          }));
+          triggerToast("Added to shared itinerary!");
+        }
+        setShowEventModal(false);
+      };
+
+      const deleteEvent = (id) => {
+        updateActiveTrip((t) => ({
+          ...t,
+          itinerary: t.itinerary.filter((item) => item.id !== id)
+        }));
+        triggerToast("Event removed from itinerary.");
+      };
+
+      const addRecommendationToItinerary = (rec) => {
+        const newEv = {
+          id: "rec-" + Date.now(),
+          day: availableDays.length > 0 ? availableDays[availableDays.length - 1] : 1,
+          date: activeTrip.startDate.slice(0, 10),
+          time: rec.time || "14:00",
+          title: rec.title,
+          category: rec.category || "Excursion",
+          location: rec.location || activeTrip.destination,
+          dressCode: rec.dressCode || "Smart Casual",
+          notes: rec.description
+        };
+        updateActiveTrip((t) => ({
+          ...t,
+          itinerary: [...t.itinerary, newEv]
+        }));
+        triggerToast(`Saved "${rec.title}" to Shared Itinerary!`);
+      };
+
+      const addSuggestedPackItem = (itemText, category = "Smart Pack") => {
+        updateActiveTrip((t) => ({
+          ...t,
+          packing: [
+            ...t.packing,
+            { id: "pk-" + Date.now() + Math.random(), item: itemText, category, assignedTo: "Everyone", packed: false }
+          ]
+        }));
+        triggerToast(`Added "${itemText}" to Packing List!`);
+      };
+
+      const runAiConcierge = () => {
+        setIsGeneratingAi(true);
+        setTimeout(() => {
+          const dest = activeTrip.destination;
+          const focus = aiPrompt.trim() || "authentic local dining, hidden viewpoints, and group experiences";
+          const preset = CURATED_RECOMMENDATIONS[activeTrip.id] || [];
+          const dynamicRecs = [
+            {
+              title: `Sunset Chef's Table & Tasting in ${dest.split(",")[0]}`,
+              category: "Dining",
+              time: "19:30",
+              dressCode: "Evening Chic",
+              location: `${dest.split(",")[0]} Old Town`,
+              description: `Curated around "${focus}" — seasonal regional tasting menu with sommelier pairings for ${activeTrip.members.length} guests.`
+            },
+            {
+              title: `Private Golden-Hour Guided Tour (${dest.split(",")[0]})`,
+              category: "Excursion",
+              time: "16:00",
+              dressCode: "Comfortable Walking",
+              location: `Central ${dest.split(",")[0]}`,
+              description: `Skip-the-line local insider route tailored to ${focus}, finishing at a panoramic rooftop terrace.`
+            },
+            {
+              title: `Morning Artisan Market & Espresso Walk`,
+              category: "Excursion",
+              time: "09:30",
+              dressCode: "Casual",
+              location: `${dest.split(",")[0]} Market Square`,
+              description: `Sample regional pastries, pick up picnic provisions, and browse local ceramics.`
+            }
+          ];
+          setAiSuggestions([...dynamicRecs, ...preset.slice(0, 2)]);
+          setAiPackSuggestions([
+            `Weather-ready layer for ${dest.split(",")[0]} evenings`,
+            `Daypack & reusable insulated water bottle`,
+            `Offline map download + portable 20,000mAh power bank`,
+            `Smart-casual outfit for group dinner reservations`
+          ]);
+          setIsGeneratingAi(false);
+          triggerToast("AI Travel Concierge generated fresh ideas!");
+        }, 650);
+      };
+
+      const handleAddPacking = (e) => {
+        e.preventDefault();
+        if (!newPackItem.trim()) return;
+        updateActiveTrip((t) => ({
+          ...t,
+          packing: [
+            ...t.packing,
+            {
+              id: "pk-" + Date.now(),
+              item: newPackItem.trim(),
+              category: newPackCat,
+              assignedTo: newPackAssignee,
+              packed: false
+            }
+          ]
+        }));
+        setNewPackItem("");
+        triggerToast("Packing item added!");
+      };
+
+      const togglePackItem = (id) => {
+        updateActiveTrip((t) => ({
+          ...t,
+          packing: t.packing.map((p) => (p.id === id ? { ...p, packed: !p.packed } : p))
+        }));
+      };
+
+      const deletePackItem = (id) => {
+        updateActiveTrip((t) => ({
+          ...t,
+          packing: t.packing.filter((p) => p.id !== id)
+        }));
+      };
+
+      const handlePhotoUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          setPhotoForm((prev) => ({ ...prev, imageUrl: reader.result, title: prev.title || file.name.replace(/\.[^/.]+$/, "") }));
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const savePhoto = (e) => {
+        e.preventDefault();
+        if (!photoForm.title.trim()) return;
+        const uploader = currentUser?.name || activeTrip.members[0]?.name || "Maya Lin";
+        const newPhoto = {
+          id: "ph-" + Date.now(),
+          title: photoForm.title.trim(),
+          uploadedBy: uploader,
+          timestamp: "Just now",
+          caption: photoForm.caption.trim() || "Captured with the crew!",
+          gradient: photoForm.gradient,
+          emoji: photoForm.emoji,
+          imageUrl: photoForm.imageUrl || null,
+          likes: 1
+        };
+        updateActiveTrip((t) => ({
+          ...t,
+          photos: [newPhoto, ...t.photos]
+        }));
+        setPhotoForm({ title: "", caption: "", emoji: "📸", gradient: "from-sky-400 via-blue-500 to-indigo-600", imageUrl: "" });
+        setShowPhotoModal(false);
+        triggerToast("Photo added to Shared Gallery!");
+      };
+
+      const likePhoto = (id) => {
+        updateActiveTrip((t) => ({
+          ...t,
+          photos: t.photos.map((ph) => (ph.id === id ? { ...ph, likes: ph.likes + 1 } : ph))
+        }));
+      };
+
+      const addMember = (e) => {
+        e.preventDefault();
+        if (!newMemberName.trim()) return;
+        const initials = newMemberName
+          .trim()
+          .split(" ")
+          .map((n) => n[0])
+          .join("")
+          .toUpperCase()
+          .slice(0, 2);
+        const colors = ["bg-rose-500", "bg-amber-500", "bg-emerald-500", "bg-indigo-500", "bg-cyan-600"];
+        const color = colors[activeTrip.members.length % colors.length];
+        updateActiveTrip((t) => ({
+          ...t,
+          members: [
+            ...t.members,
+            {
+              id: "m-" + Date.now(),
+              name: newMemberName.trim(),
+              role: newMemberRole.trim() || "Crew Member",
+              avatar: initials || "VG",
+              color,
+              status: "Pending"
+            }
+          ]
+        }));
+        setInviteGuestName(newMemberName.trim());
+        setInviteGuestRole(newMemberRole.trim() || "Crew Member");
+        setNewMemberName("");
+        setShareModalTab("invite");
+        setShowShareModal(true);
+        triggerToast("Added to roster! Copy their invite link below.");
+      };
+
+      const toggleMemberStatus = (id) => {
+        updateActiveTrip((t) => ({
+          ...t,
+          members: t.members.map((m) =>
+            m.id === id ? { ...m, status: m.status === "Confirmed" ? "Pending" : "Confirmed" } : m
+          )
+        }));
+      };
+
+      const sendChatMessage = (e) => {
+        e.preventDefault();
+        if (!chatInput.trim()) return;
+        const sender = currentUser || activeTrip.members[0] || { name: "Maya Lin", avatar: "ML", color: "bg-rose-500" };
+        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        updateActiveTrip((t) => ({
+          ...t,
+          messages: [
+            ...t.messages,
+            {
+              id: "msg-" + Date.now(),
+              sender: sender.name,
+              avatar: sender.avatar,
+              color: sender.color,
+              time: nowStr,
+              text: chatInput.trim()
+            }
+          ]
+        }));
+        setChatInput("");
+      };
+
+      const createTrip = (e) => {
+        e.preventDefault();
+        if (!tripForm.title.trim() || !tripForm.destination.trim()) return;
+        const newId = "trip-" + Date.now();
+        const organizer = currentUser || { name: "Maya Lin", avatar: "ML", color: "bg-rose-500" };
+        const newTrip = {
+          id: newId,
+          title: tripForm.title.trim(),
+          destination: tripForm.destination.trim(),
+          startDate: tripForm.startDate,
+          endDate: tripForm.endDate,
+          icon: tripForm.icon || "✈️",
+          coverGradient: "from-emerald-500 via-teal-600 to-cyan-700",
+          tagline: tripForm.tagline,
+          members: [
+            { id: "m-" + Date.now(), name: organizer.name, role: "Trip Organizer", avatar: organizer.avatar, color: organizer.color, status: "Confirmed" }
+          ],
+          itinerary: [
+            {
+              id: "it-" + Date.now(),
+              day: 1,
+              date: tripForm.startDate.slice(0, 10),
+              time: "15:00",
+              title: "Arrival & Group Check-In",
+              category: "Lodging",
+              location: tripForm.destination,
+              dressCode: "Travel Casual",
+              notes: "Meet in the lobby for welcome drinks."
+            }
+          ],
+          packing: [
+            { id: "pk-" + Date.now(), item: "Passport / ID & Travel Insurance", category: "Essentials", assignedTo: "Everyone", packed: false }
+          ],
+          photos: [],
+          messages: [
+            { id: "msg-" + Date.now(), sender: organizer.name, avatar: organizer.avatar, color: organizer.color, time: "Just now", text: `Welcome to ${tripForm.title}! Start adding itinerary ideas.` }
+          ]
+        };
+        setTrips((prev) => [...prev, newTrip]);
+        setActiveTripId(newId);
+        setShowTripModal(false);
+        triggerToast(`Created "${newTrip.title}"!`);
+      };
+
+      // Export Files Generator
+      const buildExportFiles = () => {
+        const readme = `# VacaAgent — Group Trip Planner (Live Sync)\n\nTrips are better when everyone's on the same page. Exported from VacaAgent with ${trips.length} trip(s), real-time Firebase Firestore sync support, and shareable invite URLs.\n\n## Included Trips\n${trips
+          .map((t) => `- **${t.title}** (${t.destination}) — ${t.itinerary.length} events, ${t.members.length} crew members`)
+          .join("\n")}\n\n## Quick Start\n1. Host \`index.html\` on GitHub Pages or open directly in any browser.\n2. Click **Share & Live Sync** in the top bar to connect Firebase Firestore and generate invite URLs.\n`;
+
+        const tripsJson = JSON.stringify(trips, null, 2);
+
+        if (ghBundleType === "backup") {
+          return {
+            "README.md": readme,
+            "data/trips-backup.json": tripsJson
+          };
+        }
+
+        const pkgJson = JSON.stringify(
+          {
+            name: ghRepoName || "bali-holiday-2027",
+            private: true,
+            version: "1.1.0",
+            type: "module",
+            scripts: {
+              dev: "vite",
+              build: "vite build",
+              preview: "vite preview"
+            },
+            dependencies: {
+              firebase: "^10.14.1",
+              react: "^18.3.1",
+              "react-dom": "^18.3.1",
+              "lucide-react": "^0.460.0"
+            }
+          },
+          null,
+          2
+        );
+
+        const standaloneHtml = document.documentElement.outerHTML;
+
+        return {
+          "README.md": readme,
+          "package.json": pkgJson,
+          "index.html": "<!DOCTYPE html>\n" + standaloneHtml,
+          "data/trips.json": tripsJson
+        };
+      };
+
+      const handleDownloadZip = async () => {
+        if (!window.JSZip) {
+          triggerToast("JSZip library still loading — try again in a second.");
+          return;
+        }
+        const zip = new window.JSZip();
+        const files = buildExportFiles();
+        Object.entries(files).forEach(([path, content]) => {
+          zip.file(path, content);
+        });
+        const blob = await zip.generateAsync({ type: "blob" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${ghRepoName || "bali-holiday-2027"}.zip`;
+        a.click();
+        URL.revokeObjectURL(url);
+        triggerToast("Downloaded GitHub-ready .ZIP archive!");
+      };
+
+      const handleDirectGithubPush = async (e) => {
+        e.preventDefault();
+        if (!ghToken.trim() || !ghRepoName.trim()) {
+          triggerToast("Please enter both a GitHub Token and Repository Name.");
+          return;
+        }
+        setGhPushing(true);
+        setGhLogs(["Authenticating with GitHub API..."]);
+        setGhCreatedUrl("");
+
+        try {
+          const headers = {
+            Authorization: `Bearer ${ghToken.trim()}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json"
+          };
+
+          const userRes = await fetch("https://api.github.com/user", { headers });
+          if (!userRes.ok) throw new Error(`Auth failed (${userRes.status}). Check token 'repo' scope.`);
+          const userData = await userRes.json();
+          const owner = userData.login;
+          setGhLogs((prev) => [...prev, `Authenticated as @${owner}`]);
+
+          setGhLogs((prev) => [...prev, `Checking/creating repository '${ghRepoName}' (${ghVisibility})...`]);
+          const repoRes = await fetch("https://api.github.com/user/repos", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              name: ghRepoName.trim(),
+              description: "VacaAgent — Group Trip Planner with Firebase Live Sync",
+              private: ghVisibility === "private",
+              auto_init: false
+            })
+          });
+
+          if (!repoRes.ok && repoRes.status !== 422) {
+            throw new Error(`Repository creation failed (${repoRes.status}).`);
+          }
+          setGhLogs((prev) => [...prev, `Repository ready: https://github.com/${owner}/${ghRepoName.trim()}`]);
+
+          const files = buildExportFiles();
+          for (const [filePath, content] of Object.entries(files)) {
+            setGhLogs((prev) => [...prev, `Committing ${filePath}...`]);
+            const encoded = btoa(unescape(encodeURIComponent(content)));
+
+            let sha = undefined;
+            const checkRes = await fetch(`https://api.github.com/repos/${owner}/${ghRepoName.trim()}/contents/${filePath}`, { headers });
+            if (checkRes.ok) {
+              const existing = await checkRes.json();
+              sha = existing.sha;
+            }
+
+            const putRes = await fetch(`https://api.github.com/repos/${owner}/${ghRepoName.trim()}/contents/${filePath}`, {
+              method: "PUT",
+              headers,
+              body: JSON.stringify({
+                message: `Update ${filePath} with Firebase Firestore live sync & invite URLs`,
+                content: encoded,
+                ...(sha ? { sha } : {})
+              })
+            });
+            if (!putRes.ok) {
+              throw new Error(`Failed committing ${filePath} (${putRes.status})`);
+            }
+          }
+
+          setGhLogs((prev) => [...prev, "✅ All files pushed successfully!"]);
+          setGhCreatedUrl(`https://github.com/${owner}/${ghRepoName.trim()}`);
+          triggerToast("Successfully pushed VacaAgent to GitHub!");
+        } catch (err) {
+          setGhLogs((prev) => [...prev, `❌ Error: ${err.message}`]);
+        } finally {
+          setGhPushing(false);
+        }
+      };
+
+      const resetDemoData = () => {
+        localStorage.removeItem("vacaagent_trips_v1");
+        localStorage.removeItem("vacaagent_active_trip_v1");
+        setTrips(INITIAL_TRIPS);
+        setActiveTripId(INITIAL_TRIPS[0].id);
+        triggerToast("Restored default demo trips!");
+      };
+
+      const shareUrlPreview = buildInviteUrl(inviteGuestName, inviteGuestRole);
+      const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
+        `Join our "${activeTrip.title}" trip plan on VacaAgent! Tap to view the live itinerary, packing list & group chat: ${shareUrlPreview}`
+      )}`;
+      const mailtoHref = `mailto:?subject=${encodeURIComponent(
+        `You're invited: ${activeTrip.title} (${activeTrip.destination})`
+      )}&body=${encodeURIComponent(
+        `Hey!\n\nJoin our shared trip planner for ${activeTrip.title} (${activeTrip.destination}). Click the invite link below to confirm your RSVP and collaborate in real time:\n\n${shareUrlPreview}`
+      )}`;
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Toast Banner */}
+          {toastMsg && (
+            <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-sm font-medium animate-bounce">
+              <Icon name="CheckCircle2" size={18} className="text-emerald-400" />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {/* Top Navigation Bar */}
+          <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+              {/* Brand & Live Sync Pill */}
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-sm">
+                  <Icon name="Compass" size={22} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-lg tracking-tight text-slate-900">VacaAgent</span>
+                    <button
+                      onClick={() => {
+                        setShareModalTab("firebase");
+                        setShowShareModal(true);
+                      }}
+                      title="Configure Firebase Firestore Live Sync"
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full border transition ${
+                        syncStatus === "live"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : syncStatus === "connecting"
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : syncStatus === "error"
+                          ? "bg-rose-50 text-rose-700 border-rose-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          syncStatus === "live"
+                            ? "bg-emerald-500 animate-pulse"
+                            : syncStatus === "connecting"
+                            ? "bg-amber-500 animate-ping"
+                            : syncStatus === "error"
+                            ? "bg-rose-500"
+                            : "bg-slate-400"
+                        }`}
+                      />
+                      <span>
+                        {syncStatus === "live"
+                          ? "Live Sync On"
+                          : syncStatus === "connecting"
+                          ? "Connecting..."
+                          : syncStatus === "error"
+                          ? "Sync Error"
+                          : "Local Mode"}
+                      </span>
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-500 hidden md:block">
+                    {currentUser ? `Signed in as ${currentUser.name}` : "Trips are better when everyone's on the same page."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Trip Switcher & Actions */}
+              <div className="flex items-center gap-2 sm:gap-2.5">
+                <div className="relative">
+                  <select
+                    value={activeTrip.id}
+                    onChange={(e) => {
+                      setActiveTripId(e.target.value);
+                      setDayFilter("all");
+                      setCatFilter("all");
+                    }}
+                    className="appearance-none bg-slate-100 hover:bg-slate-200/70 text-slate-800 font-semibold text-xs sm:text-sm pl-3 pr-8 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer max-w-[160px] sm:max-w-none truncate"
+                  >
+                    {trips.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.icon} {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500">
+                    <Icon name="ChevronDown" size={14} />
+                  </span>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setShareModalTab("invite");
+                    setShowShareModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-sm transition"
+                  title="Share Invite Link & Live Sync"
+                >
+                  <Icon name="Share2" size={15} />
+                  <span className="hidden sm:inline">Invite & Sync</span>
+                </button>
+
+                <button
+                  onClick={() => setShowTripModal(true)}
+                  className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-sm transition"
+                >
+                  <Icon name="Plus" size={16} />
+                  <span className="hidden lg:inline">New Trip</span>
+                </button>
+
+                <button
+                  onClick={() => setShowGithubModal(true)}
+                  className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-sm transition"
+                  title="Export to GitHub or Download Bundle"
+                >
+                  <Icon name="Github" size={16} />
+                  <span className="hidden xl:inline">GitHub</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Hero Trip Banner & Live Countdown */}
+          <section className={`bg-gradient-to-r ${activeTrip.coverGradient} text-white`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+                <div className="space-y-2 max-w-2xl">
+                  <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-semibold">
+                    <Icon name="MapPin" size={14} />
+                    <span>{activeTrip.destination}</span>
+                    <span>•</span>
+                    <span>{new Date(activeTrip.startDate).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – {new Date(activeTrip.endDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                  </div>
+                  <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight flex items-center gap-3">
+                    <span>{activeTrip.icon}</span>
+                    <span>{activeTrip.title}</span>
+                  </h1>
+                  <p className="text-white/85 text-sm sm:text-base">{activeTrip.tagline}</p>
+
+                  {/* Crew Avatars Strip */}
+                  <div className="pt-2 flex items-center gap-3 flex-wrap">
+                    <div className="flex -space-x-2">
+                      {activeTrip.members.map((m) => (
+                        <div
+                          key={m.id}
+                          title={`${m.name} (${m.role})`}
+                          className={`w-8 h-8 rounded-full ${m.color} border-2 border-white flex items-center justify-center text-xs font-bold shadow-sm`}
+                        >
+                          {m.avatar}
+                        </div>
+                      ))}
+                    </div>
+                    <span className="text-xs font-medium text-white/90">
+                      {activeTrip.members.filter((m) => m.status === "Confirmed").length}/{activeTrip.members.length} Crew Confirmed
+                    </span>
+                    <button
+                      onClick={() => {
+                        setShareModalTab("invite");
+                        setShowShareModal(true);
+                      }}
+                      className="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-semibold transition inline-flex items-center gap-1"
+                    >
+                      <Icon name="Link" size={12} /> Share Invite Link
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Countdown Card */}
+                <div className="bg-slate-950/30 backdrop-blur-md border border-white/20 rounded-2xl p-4 sm:p-5 shrink-0">
+                  <div className="flex items-center justify-between gap-4 mb-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-white/80 flex items-center gap-1.5">
+                      <Icon name="CalendarClock" size={14} />
+                      {countdown.isLive ? "Trip In Progress!" : "Countdown to Departure"}
+                    </span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 sm:gap-3 text-center">
+                    {[
+                      { label: "Days", val: countdown.days },
+                      { label: "Hours", val: countdown.hours },
+                      { label: "Mins", val: countdown.minutes },
+                      { label: "Secs", val: countdown.seconds }
+                    ].map((unit) => (
+                      <div key={unit.label} className="bg-white/10 rounded-xl px-3 py-2 min-w-[60px]">
+                        <div className="text-xl sm:text-2xl font-extrabold tabular-nums">
+                          {String(unit.val).padStart(2, "0")}
+                        </div>
+                        <div className="text-[10px] uppercase tracking-wider text-white/75 font-semibold">
+                          {unit.label}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Navigation Tabs */}
+          <div className="bg-white border-b border-slate-200 sticky top-16 z-20">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between overflow-x-auto">
+              <nav className="flex items-center gap-1 sm:gap-2 py-2">
+                {[
+                  { id: "itinerary", label: "Shared Itinerary", icon: "Map", badge: activeTrip.itinerary.length },
+                  { id: "ai", label: "AI Concierge", icon: "Sparkles", badge: "AI" },
+                  { id: "packing", label: "Packing List", icon: "Luggage", badge: `${packingStats.packed}/${packingStats.total}` },
+                  { id: "gallery", label: "Photo Gallery", icon: "Camera", badge: activeTrip.photos.length },
+                  { id: "crew", label: "Crew & Chat", icon: "Users", badge: activeTrip.messages.length }
+                ].map((tab) => {
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition ${
+                        active
+                          ? "bg-sky-50 text-sky-700 border border-sky-200 shadow-xs"
+                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      }`}
+                    >
+                      <Icon name={tab.icon} size={16} className={active ? "text-sky-600" : "text-slate-400"} />
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
+                          active ? "bg-sky-600 text-white" : "bg-slate-200/80 text-slate-600"
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <button
+                onClick={resetDemoData}
+                className="hidden lg:inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600 py-2"
+                title="Reset sample data to defaults"
+              >
+                <Icon name="RotateCcw" size={13} />
+                <span>Reset Demo</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Main Tab Content */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+            {/* TAB 1: SHARED ITINERARY */}
+            {activeTab === "itinerary" && (
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">Shared Group Itinerary</h2>
+                    <p className="text-sm text-slate-500">Everyone sees times, dress codes, and confirmation notes in real time.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={dayFilter}
+                      onChange={(e) => setDayFilter(e.target.value)}
+                      className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700"
+                    >
+                      <option value="all">All Days</option>
+                      {availableDays.map((d) => (
+                        <option key={d} value={d}>
+                          Day {d}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={catFilter}
+                      onChange={(e) => setCatFilter(e.target.value)}
+                      className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700"
+                    >
+                      <option value="all">All Categories</option>
+                      {Object.keys(CATEGORY_COLORS).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      onClick={openAddEvent}
+                      className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition"
+                    >
+                      <Icon name="Plus" size={16} />
+                      <span>Add Event</span>
+                    </button>
+                  </div>
+                </div>
+
+                {filteredItinerary.length === 0 ? (
+                  <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center space-y-3">
+                    <p className="text-slate-600 font-semibold">No itinerary events match your filters yet.</p>
+                    <button
+                      onClick={openAddEvent}
+                      className="inline-flex items-center gap-1.5 bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+                    >
+                      <Icon name="Plus" size={16} /> Add First Event
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {filteredItinerary.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="bg-white border border-slate-200/90 hover:border-sky-300 rounded-2xl p-4 sm:p-5 shadow-xs transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-4">
+                          <div className="bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-center shrink-0 min-w-[76px]">
+                            <div className="text-[11px] font-bold uppercase text-sky-600">Day {ev.day}</div>
+                            <div className="text-base font-extrabold text-slate-900">{ev.time}</div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-bold text-base sm:text-lg text-slate-900">{ev.title}</h3>
+                              <span
+                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                  CATEGORY_COLORS[ev.category] || "bg-slate-100 text-slate-700 border-slate-200"
+                                }`}
+                              >
+                                {ev.category}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-medium">
+                              <span className="inline-flex items-center gap-1">
+                                <Icon name="MapPin" size={14} className="text-slate-400" />
+                                {ev.location}
+                              </span>
+                              {ev.dressCode && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Icon name="Shirt" size={14} className="text-slate-400" />
+                                  Dress Code: <strong className="text-slate-800">{ev.dressCode}</strong>
+                                </span>
+                              )}
+                            </div>
+
+                            {ev.notes && <p className="text-xs sm:text-sm text-slate-500 pt-0.5">{ev.notes}</p>}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          <button
+                            onClick={() => openEditEvent(ev)}
+                            className="p-2 text-slate-500 hover:text-sky-600 hover:bg-sky-50 rounded-xl transition"
+                            title="Edit Event"
+                          >
+                            <Icon name="Pencil" size={16} />
+                          </button>
+                          <button
+                            onClick={() => deleteEvent(ev.id)}
+                            className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
+                            title="Delete Event"
+                          >
+                            <Icon name="Trash2" size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: AI CONCIERGE & SMART PACK */}
+            {activeTab === "ai" && (
+              <div className="space-y-6">
+                <div className="bg-gradient-to-br from-indigo-900 via-slate-900 to-sky-950 text-white rounded-3xl p-6 sm:p-8 shadow-md">
+                  <div className="max-w-2xl space-y-3">
+                    <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1 rounded-full text-xs font-bold text-sky-300">
+                      <Icon name="Sparkles" size={14} />
+                      <span>VacaAgent AI Destination Concierge</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-extrabold">
+                      Tailored spots & smart packing for {activeTrip.destination}
+                    </h2>
+                    <p className="text-sm text-slate-300">
+                      Describe your crew's vibe (e.g., "cliffside seafood, sunset boat spots, and easy coastal hikes") and save picks directly to your shared itinerary.
+                    </p>
+                  </div>
+
+                  <div className="mt-5 flex flex-col sm:flex-row gap-3">
+                    <input
+                      type="text"
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      placeholder={`What should we explore in ${activeTrip.destination}?`}
+                      className="flex-1 bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
+                    />
+                    <button
+                      onClick={runAiConcierge}
+                      disabled={isGeneratingAi}
+                      className="inline-flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm px-6 py-3 rounded-xl shadow-md transition disabled:opacity-60"
+                    >
+                      <Icon name="Sparkles" size={16} />
+                      <span>{isGeneratingAi ? "Curating..." : "Generate AI Picks"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="lg:col-span-2 space-y-4">
+                    <h3 className="font-extrabold text-lg text-slate-900">
+                      Recommended Spots & Experiences ({(aiSuggestions.length > 0 ? aiSuggestions : CURATED_RECOMMENDATIONS[activeTrip.id] || []).length})
+                    </h3>
+                    {(aiSuggestions.length > 0 ? aiSuggestions : CURATED_RECOMMENDATIONS[activeTrip.id] || []).map((rec, idx) => (
+                      <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-base text-slate-900">{rec.title}</span>
+                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${CATEGORY_COLORS[rec.category] || "bg-slate-100 text-slate-700"}`}>
+                              {rec.category}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 font-medium flex items-center gap-3">
+                            <span>📍 {rec.location}</span>
+                            <span>🕒 Suggested {rec.time}</span>
+                            <span>👔 {rec.dressCode}</span>
+                          </div>
+                          <p className="text-sm text-slate-600">{rec.description}</p>
+                        </div>
+                        <button
+                          onClick={() => addRecommendationToItinerary(rec)}
+                          className="shrink-0 inline-flex items-center gap-1.5 bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 font-bold text-xs px-3.5 py-2.5 rounded-xl transition"
+                        >
+                          <Icon name="PlusCircle" size={15} />
+                          <span>Add to Itinerary</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 h-fit space-y-4">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <Icon name="Luggage" size={18} />
+                      </div>
+                      <div>
+                        <h3 className="font-extrabold text-base text-slate-900">AI Smart Pack</h3>
+                        <p className="text-xs text-slate-500">Destination-tailored essentials</p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {(aiPackSuggestions.length > 0
+                        ? aiPackSuggestions
+                        : [
+                            `Breathable daywear & evening layers for ${activeTrip.destination.split(",")[0]}`,
+                            "Universal travel power adapter & portable battery",
+                            "Comfortable walking shoes for cobblestone & trails",
+                            "Digital copies of reservations & group IDs"
+                          ]
+                      ).map((item, idx) => (
+                        <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-slate-700">{item}</span>
+                          <button
+                            onClick={() => addSuggestedPackItem(item)}
+                            className="shrink-0 text-xs font-bold text-sky-600 hover:text-sky-800 bg-white border border-slate-200 px-2.5 py-1 rounded-lg"
+                          >
+                            + Pack
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: COLLABORATIVE PACKING LIST */}
+            {activeTab === "packing" && (
+              <div className="space-y-6">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-xl font-extrabold text-slate-900">Group Packing Checklist</h2>
+                    <p className="text-sm text-slate-500">
+                      {packingStats.packed} of {packingStats.total} items packed ({packingStats.pct}% ready)
+                    </p>
+                  </div>
+                  <div className="w-full sm:w-64">
+                    <div className="h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all duration-300"
+                        style={{ width: `${packingStats.pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <form onSubmit={handleAddPacking} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="text"
+                    value={newPackItem}
+                    onChange={(e) => setNewPackItem(e.target.value)}
+                    placeholder="Add packing item (e.g., Polaroid film, Reef sunscreen)..."
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  />
+                  <select
+                    value={newPackCat}
+                    onChange={(e) => setNewPackCat(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700"
+                  >
+                    <option value="Clothing">Clothing</option>
+                    <option value="Beach & Boat">Beach & Boat</option>
+                    <option value="Tech">Tech</option>
+                    <option value="Group Gear">Group Gear</option>
+                    <option value="Essentials">Essentials</option>
+                  </select>
+                  <select
+                    value={newPackAssignee}
+                    onChange={(e) => setNewPackAssignee(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700"
+                  >
+                    <option value="Everyone">Everyone (Shared)</option>
+                    {activeTrip.members.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition shrink-0"
+                  >
+                    Add Item
+                  </button>
+                </form>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {activeTrip.packing.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`bg-white border rounded-2xl p-4 flex items-center justify-between gap-3 transition ${
+                        item.packed ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200"
+                      }`}
+                    >
+                      <label className="flex items-center gap-3 cursor-pointer flex-1">
+                        <input
+                          type="checkbox"
+                          checked={item.packed}
+                          onChange={() => togglePackItem(item.id)}
+                          className="w-5 h-5 rounded-md accent-emerald-600 cursor-pointer"
+                        />
+                        <div>
+                          <div className={`text-sm font-semibold ${item.packed ? "line-through text-slate-400" : "text-slate-900"}`}>
+                            {item.item}
+                          </div>
+                          <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                            <span className="bg-slate-100 px-2 py-0.5 rounded-md font-medium">{item.category}</span>
+                            <span>•</span>
+                            <span className="font-semibold text-sky-700">{item.assignedTo}</span>
+                          </div>
+                        </div>
+                      </label>
+                      <button
+                        onClick={() => deletePackItem(item.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
+                      >
+                        <Icon name="Trash2" size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: SHARED PHOTO GALLERY */}
+            {activeTab === "gallery" && (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">Shared Trip Photo Gallery</h2>
+                    <p className="text-sm text-slate-500">Everyone in the group can upload snapshots and scouting postcards.</p>
+                  </div>
+                  <button
+                    onClick={() => setShowPhotoModal(true)}
+                    className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"
+                  >
+                    <Icon name="Upload" size={16} />
+                    <span>Add Photo</span>
+                  </button>
+                </div>
+
+                {activeTrip.photos.length === 0 ? (
+                  <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center space-y-3">
+                    <p className="text-slate-600 font-semibold">No photos uploaded for this trip yet.</p>
+                    <button
+                      onClick={() => setShowPhotoModal(true)}
+                      className="inline-flex items-center gap-1.5 bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+                    >
+                      <Icon name="Camera" size={16} /> Share First Snapshot
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {activeTrip.photos.map((ph) => (
+                      <div key={ph.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col">
+                        {ph.imageUrl ? (
+                          <img src={ph.imageUrl} alt={ph.title} className="h-52 w-full object-cover" />
+                        ) : (
+                          <div className={`h-52 bg-gradient-to-br ${ph.gradient} flex items-center justify-center text-6xl shadow-inner`}>
+                            {ph.emoji}
+                          </div>
+                        )}
+                        <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="font-bold text-base text-slate-900">{ph.title}</h3>
+                              <button
+                                onClick={() => likePhoto(ph.id)}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-full transition"
+                              >
+                                <Icon name="Heart" size={13} />
+                                <span>{ph.likes}</span>
+                              </button>
+                            </div>
+                            <p className="text-xs sm:text-sm text-slate-600 mt-1">{ph.caption}</p>
+                          </div>
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                            <span>Uploaded by <strong className="text-slate-600">{ph.uploadedBy}</strong></span>
+                            <span>{ph.timestamp}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 5: CREW MEMBERS & GROUP CHAT */}
+            {activeTab === "crew" && (
+              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 space-y-4 h-fit">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-slate-900">Trip Crew ({activeTrip.members.length})</h2>
+                      <p className="text-xs text-slate-500">Click RSVP badges or send a personal invite link.</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setShareModalTab("invite");
+                        setShowShareModal(true);
+                      }}
+                      className="text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1"
+                    >
+                      <Icon name="Link" size={13} /> Invite URL
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {activeTrip.members.map((m) => (
+                      <div key={m.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-9 h-9 rounded-full ${m.color} text-white font-bold text-xs flex items-center justify-center shrink-0`}>
+                            {m.avatar}
+                          </div>
+                          <div className="truncate">
+                            <div className="text-sm font-bold text-slate-900 truncate">{m.name}</div>
+                            <div className="text-xs text-slate-500 truncate">{m.role}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleCopyInviteLink(m.name, m.role)}
+                            title={`Copy personal invite link for ${m.name}`}
+                            className="p-1.5 text-slate-400 hover:text-sky-600 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition"
+                          >
+                            <Icon name="Link" size={14} />
+                          </button>
+                          <button
+                            onClick={() => toggleMemberStatus(m.id)}
+                            className={`text-xs font-bold px-2.5 py-1 rounded-full border transition ${
+                              m.status === "Confirmed"
+                                ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                                : "bg-amber-100 text-amber-800 border-amber-200"
+                            }`}
+                          >
+                            {m.status}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={addMember} className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Add & Generate Invite Link</div>
+                    <input
+                      type="text"
+                      value={newMemberName}
+                      onChange={(e) => setNewMemberName(e.target.value)}
+                      placeholder="Full name (e.g., Chloe Park)"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newMemberRole}
+                        onChange={(e) => setNewMemberRole(e.target.value)}
+                        placeholder="Role (e.g., Navigator)"
+                        className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-4 py-2 rounded-xl"
+                      >
+                        Invite
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Live Trip Chat */}
+                <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl flex flex-col h-[520px]">
+                  <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Icon name="MessageSquare" size={18} className="text-sky-600" />
+                      <h2 className="font-extrabold text-base text-slate-900">Group Trip Chat</h2>
+                    </div>
+                    <span className="text-xs text-slate-400 font-medium">
+                      {syncStatus === "live" ? "🟢 Live synced with crew" : "Local preview mode"}
+                    </span>
+                  </div>
+
+                  <div className="flex-1 p-4 overflow-y-auto space-y-4 bg-slate-50/50">
+                    {activeTrip.messages.map((msg) => (
+                      <div key={msg.id} className="flex items-start gap-3">
+                        <div className={`w-8 h-8 rounded-full ${msg.color} text-white text-xs font-bold flex items-center justify-center shrink-0`}>
+                          {msg.avatar}
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-none px-4 py-2.5 shadow-2xs max-w-lg">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-xs font-bold text-slate-900">{msg.sender}</span>
+                            <span className="text-[10px] text-slate-400">{msg.time}</span>
+                          </div>
+                          <p className="text-sm text-slate-700">{msg.text}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={sendChatMessage} className="p-3 border-t border-slate-200 flex gap-2 bg-white rounded-b-2xl">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={`Message the group${currentUser ? ` as ${currentUser.name}` : ""}...`}
+                      className="flex-1 bg-slate-100 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl"
+                    >
+                      <Icon name="Send" size={15} />
+                      <span>Send</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* MODAL: WELCOME INVITE ONBOARDING (When opening a shared invite link) */}
+          {showWelcomeInviteModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl">
+                    {activeTrip.icon}
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Trip Invitation</span>
+                    <h3 className="text-lg font-extrabold text-slate-900">{activeTrip.title}</h3>
+                    <p className="text-xs text-slate-500">{activeTrip.destination}</p>
+                  </div>
+                </div>
+
+                <p className="text-sm text-slate-600">
+                  Confirm your name below to join the shared itinerary, packing checklist, photo gallery, and live group chat.
+                </p>
+
+                <form onSubmit={handleJoinTripSubmit} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Your Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={joinNameInput}
+                      onChange={(e) => setJoinNameInput(e.target.value)}
+                      placeholder="Enter your full name"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Trip Role (Optional)</label>
+                    <input
+                      type="text"
+                      value={joinRoleInput}
+                      onChange={(e) => setJoinRoleInput(e.target.value)}
+                      placeholder="e.g., Crew Member, Navigator, Chef"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowWelcomeInviteModal(false)}
+                      className="px-4 py-2 text-sm font-semibold text-slate-500"
+                    >
+                      Browse First
+                    </button>
+                    <button
+                      type="submit"
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-2.5 rounded-xl shadow-sm"
+                    >
+                      Confirm & Join Trip
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: SHARE INVITE URL & FIREBASE FIRESTORE SYNC */}
+          {showShareModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                      <Icon name="Share2" size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-extrabold text-slate-900">Share Invite Link & Real-Time Sync</h3>
+                      <p className="text-xs text-slate-500">Invite crew members via URL and sync edits live with Firebase Firestore.</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setShowShareModal(false)} className="text-slate-400 hover:text-slate-700">
+                    <Icon name="X" size={20} />
+                  </button>
+                </div>
+
+                {/* Modal Tabs */}
+                <div className="flex gap-2 border-b border-slate-200 pb-3">
+                  <button
+                    onClick={() => setShareModalTab("invite")}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                      shareModalTab === "invite" ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    1. Shareable Invite URL
+                  </button>
+                  <button
+                    onClick={() => setShareModalTab("firebase")}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                      shareModalTab === "firebase" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    <span>2. Firebase Live Sync Setup</span>
+                    {syncStatus === "live" && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                  </button>
+                </div>
+
+                {shareModalTab === "invite" ? (
+                  <div className="space-y-4">
+                    {syncStatus !== "live" && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start justify-between gap-3">
+                        <div>
+                          <strong>Tip for Live Multi-User Collaboration:</strong> Connect your free Firebase Firestore config in the{" "}
+                          <button
+                            onClick={() => setShareModalTab("firebase")}
+                            className="underline font-bold text-amber-950"
+                          >
+                            Firebase Live Sync Setup
+                          </button>{" "}
+                          tab first—your Firebase config is automatically embedded into the invite link so guests sync immediately!
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Personalize for Guest (Optional)</label>
+                        <input
+                          type="text"
+                          value={inviteGuestName}
+                          onChange={(e) => setInviteGuestName(e.target.value)}
+                          placeholder="Leave blank for general group link"
+                          className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Guest Role</label>
+                        <input
+                          type="text"
+                          value={inviteGuestRole}
+                          onChange={(e) => setInviteGuestRole(e.target.value)}
+                          placeholder="Crew Member"
+                          className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Generated Invite URL</label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={shareUrlPreview}
+                          className="flex-1 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-700"
+                        />
+                        <button
+                          onClick={() => handleCopyInviteLink()}
+                          className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-4 py-2 rounded-xl shrink-0 inline-flex items-center gap-1.5"
+                        >
+                          <Icon name="Copy" size={14} /> Copy Link
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2.5 pt-1">
+                      <a
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl"
+                      >
+                        <Icon name="MessageCircle" size={15} /> Share via WhatsApp
+                      </a>
+                      <a
+                        href={mailtoHref}
+                        className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl"
+                      >
+                        <Icon name="Mail" size={15} /> Send Email Invite
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveFirebaseConfig} className="space-y-4">
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-600 space-y-1.5">
+                      <div className="font-bold text-slate-900">Quick 2-Minute Firebase Firestore Setup:</div>
+                      <ol className="list-decimal list-inside space-y-1">
+                        <li>Create a free project at <strong>console.firebase.google.com</strong> and enable <strong>Cloud Firestore</strong> (Start in <em>Test Mode</em>).</li>
+                        <li>Go to <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong> and copy your <code>firebaseConfig</code> object.</li>
+                        <li>Paste it below and click <strong>Connect Live Sync</strong>. Your shareable invite links will automatically include this connection!</li>
+                      </ol>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Shared Trip Room ID</label>
+                      <input
+                        type="text"
+                        required
+                        value={roomInput}
+                        onChange={(e) => setRoomInput(e.target.value)}
+                        placeholder="bali-holiday-2027-crew"
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Firebase Config (JSON or JS <code>firebaseConfig</code> snippet)
+                      </label>
+                      <textarea
+                        rows="5"
+                        required
+                        value={fbRawInput}
+                        onChange={(e) => setFbRawInput(e.target.value)}
+                        placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "your-app.firebaseapp.com",\n  "projectId": "your-app-id",\n  "storageBucket": "your-app.appspot.com",\n  "messagingSenderId": "123456789",\n  "appId": "1:123456789:web:abcdef"\n}`}
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-mono"
+                      />
+                    </div>
+
+                    {syncError && (
+                      <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl">
+                        <strong>Connection Error:</strong> {syncError}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      {fbConfig ? (
+                        <button
+                          type="button"
+                          onClick={handleDisconnectFirebase}
+                          className="text-xs font-bold text-rose-600 hover:underline"
+                        >
+                          Disconnect Firebase
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="submit"
+                        className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm px-5 py-2.5 rounded-xl"
+                      >
+                        Connect Live Sync
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: ADD / EDIT ITINERARY EVENT */}
+          {showEventModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    {editingEvent ? "Edit Itinerary Event" : "Add Itinerary Event"}
+                  </h3>
+                  <button onClick={() => setShowEventModal(false)} className="text-slate-400 hover:text-slate-700">
+                    <Icon name="X" size={20} />
+                  </button>
+                </div>
+
+                <form onSubmit={saveEvent} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Event Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={eventForm.title}
+                      onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })}
+                      placeholder="e.g., Sunset Boat Charter"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Day #</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="30"
+                        value={eventForm.day}
+                        onChange={(e) => setEventForm({ ...eventForm, day: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Time</label>
+                      <input
+                        type="time"
+                        value={eventForm.time}
+                        onChange={(e) => setEventForm({ ...eventForm, time: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Category</label>
+                      <select
+                        value={eventForm.category}
+                        onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      >
+                        {Object.keys(CATEGORY_COLORS).map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Location</label>
+                      <input
+                        type="text"
+                        value={eventForm.location}
+                        onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })}
+                        placeholder="Address or pier"
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Dress Code</label>
+                      <input
+                        type="text"
+                        value={eventForm.dressCode}
+                        onChange={(e) => setEventForm({ ...eventForm, dressCode: e.target.value })}
+                        placeholder="e.g., Resort Casual"
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Booking Notes</label>
+                    <textarea
+                      rows="2"
+                      value={eventForm.notes}
+                      onChange={(e) => setEventForm({ ...eventForm, notes: e.target.value })}
+                      placeholder="Confirmation codes, meeting instructions..."
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button type="button" onClick={() => setShowEventModal(false)} className="px-4 py-2 text-sm font-semibold text-slate-600">
+                      Cancel
+                    </button>
+                    <button type="submit" className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-5 py-2 rounded-xl">
+                      {editingEvent ? "Save Changes" : "Add to Itinerary"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: ADD PHOTO */}
+          {showPhotoModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-extrabold text-slate-900">Share Trip Photo</h3>
+                  <button onClick={() => setShowPhotoModal(false)} className="text-slate-400 hover:text-slate-700">
+                    <Icon name="X" size={20} />
+                  </button>
+                </div>
+
+                <form onSubmit={savePhoto} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Upload Image (optional)</label>
+                    <input type="file" accept="image/*" onChange={handlePhotoUpload} className="text-xs text-slate-600" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Photo Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={photoForm.title}
+                      onChange={(e) => setPhotoForm({ ...photoForm, title: e.target.value })}
+                      placeholder="e.g., Beach Club Lunch"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Caption</label>
+                    <input
+                      type="text"
+                      value={photoForm.caption}
+                      onChange={(e) => setPhotoForm({ ...photoForm, caption: e.target.value })}
+                      placeholder="Add a memory note for the crew..."
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button type="button" onClick={() => setShowPhotoModal(false)} className="px-4 py-2 text-sm font-semibold text-slate-600">
+                      Cancel
+                    </button>
+                    <button type="submit" className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-5 py-2 rounded-xl">
+                      Post to Gallery
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: CREATE NEW TRIP */}
+          {showTripModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-extrabold text-slate-900">Create New Group Trip</h3>
+                  <button onClick={() => setShowTripModal(false)} className="text-slate-400 hover:text-slate-700">
+                    <Icon name="X" size={20} />
+                  </button>
+                </div>
+                <form onSubmit={createTrip} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Trip Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={tripForm.title}
+                      onChange={(e) => setTripForm({ ...tripForm, title: e.target.value })}
+                      placeholder="e.g., Bali Holiday 2027"
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="col-span-3">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Destination</label>
+                      <input
+                        type="text"
+                        required
+                        value={tripForm.destination}
+                        onChange={(e) => setTripForm({ ...tripForm, destination: e.target.value })}
+                        placeholder="Legian & Ubud, Bali"
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Icon</label>
+                      <input
+                        type="text"
+                        value={tripForm.icon}
+                        onChange={(e) => setTripForm({ ...tripForm, icon: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-center"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Departure</label>
+                      <input
+                        type="datetime-local"
+                        value={tripForm.startDate.slice(0, 16)}
+                        onChange={(e) => setTripForm({ ...tripForm, startDate: e.target.value + ":00" })}
+                        className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Return</label>
+                      <input
+                        type="datetime-local"
+                        value={tripForm.endDate.slice(0, 16)}
+                        onChange={(e) => setTripForm({ ...tripForm, endDate: e.target.value + ":00" })}
+                        className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button type="button" onClick={() => setShowTripModal(false)} className="px-4 py-2 text-sm font-semibold text-slate-600">
+                      Cancel
+                    </button>
+                    <button type="submit" className="bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm px-5 py-2 rounded-xl">
+                      Launch Trip
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: EXPORT TO GITHUB */}
+          {showGithubModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                      <Icon name="Github" size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-extrabold text-slate-900">Export VacaAgent to GitHub</h3>
+                      <p className="text-xs text-slate-500">Push directly via GitHub REST API or download a complete .ZIP bundle.</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setShowGithubModal(false)} className="text-slate-400 hover:text-slate-700">
+                    <Icon name="X" size={20} />
+                  </button>
+                </div>
+
+                <div className="flex gap-2 border-b border-slate-200 pb-3">
+                  <button
+                    onClick={() => setGhTab("push")}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                      ghTab === "push" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    Direct GitHub Push (API)
+                  </button>
+                  <button
+                    onClick={() => setGhTab("zip")}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                      ghTab === "zip" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    Download .ZIP & Git CLI
+                  </button>
+                </div>
+
+                {ghTab === "push" ? (
+                  <form onSubmit={handleDirectGithubPush} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        GitHub Personal Access Token (<code>repo</code> scope)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={ghToken}
+                        onChange={(e) => setGhToken(e.target.value)}
+                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                        className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-mono"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Repository Name</label>
+                        <input
+                          type="text"
+                          required
+                          value={ghRepoName}
+                          onChange={(e) => setGhRepoName(e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Visibility</label>
+                        <select
+                          value={ghVisibility}
+                          onChange={(e) => setGhVisibility(e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                        >
+                          <option value="public">Public</option>
+                          <option value="private">Private</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Bundle Contents</label>
+                        <select
+                          value={ghBundleType}
+                          onChange={(e) => setGhBundleType(e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                        >
+                          <option value="scaffold">Full App + All Trip Data</option>
+                          <option value="backup">Trip JSON Backup Only</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {ghLogs.length > 0 && (
+                      <div className="bg-slate-950 text-emerald-400 font-mono text-xs p-3.5 rounded-xl space-y-1 max-h-40 overflow-y-auto">
+                        {ghLogs.map((l, i) => (
+                          <div key={i}>{l}</div>
+                        ))}
+                      </div>
+                    )}
+
+                    {ghCreatedUrl && (
+                      <a
+                        href={ghCreatedUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block text-center bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-2.5 rounded-xl"
+                      >
+                        Open Repository on GitHub ↗
+                      </a>
+                    )}
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="submit"
+                        disabled={ghPushing}
+                        className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm px-5 py-2.5 rounded-xl disabled:opacity-50"
+                      >
+                        {ghPushing ? "Pushing to GitHub..." : "Push Updated Files"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    <p className="text-sm text-slate-600">
+                      Download a complete archive containing <code>index.html</code> (with Firebase Firestore Live Sync & Invite URLs), <code>package.json</code>, <code>README.md</code>, and <code>data/trips.json</code>.
+                    </p>
+                    <button
+                      onClick={handleDownloadZip}
+                      className="inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm px-5 py-2.5 rounded-xl shadow-sm"
+                    >
+                      <Icon name="Download" size={16} />
+                      <span>Download Full Project (.ZIP)</span>
+                    </button>
+
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-bold text-slate-700">Git CLI Push Commands:</div>
+                      <pre className="bg-slate-900 text-slate-100 text-xs p-3.5 rounded-xl overflow-x-auto font-mono">
+{`git add index.html
+git commit -m "Add Firebase Firestore live sync and shareable invite URLs"
+git push origin main`}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<VacaAgentApp />);
+  </script>
+</body>
+</html>
