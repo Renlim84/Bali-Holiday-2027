@@ -1027,11 +1027,59 @@
         triggerToast(`Created "${newTrip.title}"!`);
       };
 
+      const deleteTrip = (tripIdToDelete) => {
+        const tripToRemove = trips.find((t) => t.id === tripIdToDelete);
+        if (!tripToRemove) return;
+        if (trips.length <= 1) {
+          triggerToast("Cannot delete the last remaining trip. Create another trip first.");
+          return;
+        }
+        if (!window.confirm(`Delete "${tripToRemove.title}"? This will remove all itinerary events, packing items, photos, and chat for this trip.`)) {
+          return;
+        }
+        const remaining = trips.filter((t) => t.id !== tripIdToDelete);
+        setTrips(remaining);
+        if (activeTripId === tripIdToDelete) {
+          setActiveTripId(remaining[0].id);
+          setDayFilter("all");
+          setCatFilter("all");
+        }
+        triggerToast(`Deleted "${tripToRemove.title}".`);
+      };
+
+      const deleteMember = (memberId) => {
+        const member = activeTrip.members.find((m) => m.id === memberId);
+        if (!member) return;
+        if (activeTrip.members.length <= 1) {
+          triggerToast("At least one crew member must remain on the trip.");
+          return;
+        }
+        if (!window.confirm(`Remove ${member.name} from "${activeTrip.title}"?`)) {
+          return;
+        }
+        updateActiveTrip((t) => ({
+          ...t,
+          members: t.members.filter((m) => m.id !== memberId)
+        }));
+        triggerToast(`Removed ${member.name} from the crew.`);
+      };
+
       // Export Files Generator
       const buildExportFiles = () => {
-        const readme = `# VacaAgent — Group Trip Planner (Live Sync)\n\nTrips are better when everyone's on the same page. Exported from VacaAgent with ${trips.length} trip(s), real-time Firebase Firestore sync support, and shareable invite URLs.\n\n## Included Trips\n${trips
+        const readme = `# VacaAgent — Group Trip Planner (Live Sync)
+
+Trips are better when everyone's on the same page. Exported from VacaAgent with ${trips.length} trip(s), real-time Firebase Firestore sync support, and shareable invite URLs.
+
+## Included Trips
+${trips
           .map((t) => `- **${t.title}** (${t.destination}) — ${t.itinerary.length} events, ${t.members.length} crew members`)
-          .join("\n")}\n\n## Quick Start\n1. Host \`index.html\` on GitHub Pages or open directly in any browser.\n2. Click **Share & Live Sync** in the top bar to connect Firebase Firestore and generate invite URLs.\n`;
+          .join("
+")}
+
+## Quick Start
+1. Host \`index.html\` on GitHub Pages or open directly in any browser.
+2. Click **Share & Live Sync** in the top bar to connect Firebase Firestore and generate invite URLs.
+`;
 
         const tripsJson = JSON.stringify(trips, null, 2);
 
@@ -1069,7 +1117,8 @@
         return {
           "README.md": readme,
           "package.json": pkgJson,
-          "index.html": "<!DOCTYPE html>\n" + standaloneHtml,
+          "index.html": "<!DOCTYPE html>
+" + standaloneHtml,
           "data/trips.json": tripsJson
         };
       };
@@ -1185,7 +1234,11 @@
       const mailtoHref = `mailto:?subject=${encodeURIComponent(
         `You're invited: ${activeTrip.title} (${activeTrip.destination})`
       )}&body=${encodeURIComponent(
-        `Hey!\n\nJoin our shared trip planner for ${activeTrip.title} (${activeTrip.destination}). Click the invite link below to confirm your RSVP and collaborate in real time:\n\n${shareUrlPreview}`
+        `Hey!
+
+Join our shared trip planner for ${activeTrip.title} (${activeTrip.destination}). Click the invite link below to confirm your RSVP and collaborate in real time:
+
+${shareUrlPreview}`
       )}`;
 
       return (
@@ -1276,6 +1329,16 @@
                   </span>
                 </div>
 
+                {trips.length > 1 && (
+                  <button
+                    onClick={() => deleteTrip(activeTrip.id)}
+                    className="inline-flex items-center justify-center p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl transition"
+                    title={`Delete "${activeTrip.title}"`}
+                  >
+                    <Icon name="Trash2" size={16} />
+                  </button>
+                )}
+
                 <button
                   onClick={() => {
                     setShareModalTab("invite");
@@ -1350,6 +1413,15 @@
                     >
                       <Icon name="Link" size={12} /> Share Invite Link
                     </button>
+                    {trips.length > 1 && (
+                      <button
+                        onClick={() => deleteTrip(activeTrip.id)}
+                        className="text-xs bg-rose-500/30 hover:bg-rose-500/50 border border-white/20 px-2.5 py-1 rounded-lg font-semibold transition inline-flex items-center gap-1"
+                        title="Delete this group trip"
+                      >
+                        <Icon name="Trash2" size={12} /> Delete Trip
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1869,6 +1941,15 @@
                           >
                             {m.status}
                           </button>
+                          {activeTrip.members.length > 1 && (
+                            <button
+                              onClick={() => deleteMember(m.id)}
+                              title={`Remove ${m.name} from crew`}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-transparent hover:border-rose-200 transition"
+                            >
+                              <Icon name="Trash2" size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -2159,7 +2240,14 @@
                         required
                         value={fbRawInput}
                         onChange={(e) => setFbRawInput(e.target.value)}
-                        placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "your-app.firebaseapp.com",\n  "projectId": "your-app-id",\n  "storageBucket": "your-app.appspot.com",\n  "messagingSenderId": "123456789",\n  "appId": "1:123456789:web:abcdef"\n}`}
+                        placeholder={`{
+  "apiKey": "AIzaSy...",
+  "authDomain": "your-app.firebaseapp.com",
+  "projectId": "your-app-id",
+  "storageBucket": "your-app.appspot.com",
+  "messagingSenderId": "123456789",
+  "appId": "1:123456789:web:abcdef"
+}`}
                         className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-mono"
                       />
                     </div>
